@@ -1,7 +1,9 @@
 package com.company.vendingmachine.vending.domain.model;
 
 import com.company.vendingmachine.product.domain.model.ProductId;
+import com.company.vendingmachine.shared.domain.model.Money;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,6 +19,7 @@ public final class VendingMachine {
     private final MachineSerialNumber serialNumber;
     private final Map<SlotCode, Slot> slots = new LinkedHashMap<>();
     private MachineStatus status;
+    private VendingTransaction currentTransaction;
 
     private VendingMachine(MachineId id, MachineSerialNumber serialNumber, MachineStatus status) {
         this.id = Objects.requireNonNull(id, "Machine id cannot be null");
@@ -47,6 +50,27 @@ public final class VendingMachine {
 
     public void decreaseStock(SlotCode slotCode) {
         requiredSlot(slotCode).decreaseStock();
+    }
+
+    public VendingTransaction startTransaction(TransactionId transactionId, Instant startedAt) {
+        requireActiveMachine();
+        Objects.requireNonNull(transactionId, "Transaction id cannot be null");
+        if (currentTransaction != null && currentTransaction.status() == TransactionStatus.ACTIVE) {
+            throw new IllegalStateException("Machine already has an active transaction");
+        }
+        currentTransaction = new VendingTransaction(transactionId, startedAt);
+        return currentTransaction;
+    }
+
+    public Money insertMoney(TransactionId transactionId, Money money) {
+        requireActiveMachine();
+        VendingTransaction transaction = requiredTransaction(transactionId);
+        transaction.insertMoney(money);
+        return transaction.balance();
+    }
+
+    public Optional<VendingTransaction> currentTransaction() {
+        return Optional.ofNullable(currentTransaction);
     }
 
     public Optional<Slot> slot(SlotCode slotCode) {
@@ -85,5 +109,20 @@ public final class VendingMachine {
             throw new IllegalArgumentException("Slot does not exist: " + slotCode);
         }
         return slot;
+    }
+
+    private VendingTransaction requiredTransaction(TransactionId transactionId) {
+        Objects.requireNonNull(transactionId, "Transaction id cannot be null");
+        if (currentTransaction == null || !currentTransaction.id().equals(transactionId)) {
+            throw new IllegalArgumentException("Transaction does not belong to this machine: " + transactionId);
+        }
+        currentTransaction.requireActive();
+        return currentTransaction;
+    }
+
+    private void requireActiveMachine() {
+        if (status != MachineStatus.ACTIVE) {
+            throw new IllegalStateException("Vending machine is not active: " + serialNumber);
+        }
     }
 }
