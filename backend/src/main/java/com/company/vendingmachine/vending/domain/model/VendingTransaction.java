@@ -17,6 +17,7 @@ public final class VendingTransaction {
     private final List<Denomination> insertedMoney = new ArrayList<>();
     private Money balance = Money.of(0);
     private TransactionStatus status = TransactionStatus.ACTIVE;
+    private Instant completedAt;
 
     VendingTransaction(TransactionId id, Instant startedAt) {
         this.id = Objects.requireNonNull(id, "Transaction id cannot be null");
@@ -38,6 +39,12 @@ public final class VendingTransaction {
         }
     }
 
+    void complete(Instant completionTime) {
+        requireActive();
+        completedAt = Objects.requireNonNull(completionTime, "Completion time cannot be null");
+        status = TransactionStatus.COMPLETED;
+    }
+
     public TransactionId id() {
         return id;
     }
@@ -56,5 +63,9 @@ public final class VendingTransaction {
 
     public TransactionStatus status() {
         return status;
+    }
+
+    public Instant completedAt() {
+        return completedAt;
     }
 }

@@ -1,7 +1,9 @@
 package com.company.vendingmachine.vending.domain.model;
 
 import com.company.vendingmachine.product.domain.model.ProductId;
+import com.company.vendingmachine.product.domain.model.Product;
 import com.company.vendingmachine.shared.domain.model.Money;
+import com.company.vendingmachine.vending.domain.service.ChangeCalculator;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -59,6 +61,53 @@ public final class VendingMachine {
 
     public CashInventory cashInventory() {
         return cashInventory;
+    }
+
+    public PurchaseResult selectProduct(
+            TransactionId transactionId,
+            SlotCode slotCode,
+            Product product,
+            ChangeCalculator changeCalculator,
+            Instant completedAt) {
+        requireActiveMachine();
+        Objects.requireNonNull(product, "Product cannot be null");
+        Objects.requireNonNull(changeCalculator, "Change calculator cannot be null");
+        Objects.requireNonNull(completedAt, "Completion time cannot be null");
+
+        VendingTransaction transaction = requiredTransaction(transactionId);
+        Slot slot = requiredSlot(slotCode);
+        validateProductSelection(slot, product);
+        if (!slot.isAvailable()) {
+            throw new VendingDomainException(
+                    VendingErrorCode.PRODUCT_OUT_OF_STOCK,
+                    "Product is out of stock in slot: " + slotCode);
+        }
+        if (!transaction.balance().isGreaterThanOrEqualTo(product.price())) {
+            throw new VendingDomainException(
+                    VendingErrorCode.INSUFFICIENT_BALANCE,
+                    "Insufficient balance for product: " + product.name());
+        }
+
+        Money requiredChange = transaction.balance().subtract(product.price());
+        CashInventory settlementCash = cashInventory.copyWith(transaction.insertedMoney());
+        Change change = changeCalculator.calculate(requiredChange, settlementCash)
+                .orElseThrow(() -> new VendingDomainException(
+                        VendingErrorCode.CHANGE_NOT_AVAILABLE,
+                        "Exact change is not available: " + requiredChange));
+
+        slot.decreaseStock();
+        cashInventory.deposit(transaction.insertedMoney());
+        cashInventory.withdraw(change);
+        transaction.complete(completedAt);
+
+        return new PurchaseResult(
+                transaction.id(),
+                product.id(),
+                product.name(),
+                slot.code(),
+                product.price(),
+                change,
+                completedAt);
     }
 
     public VendingTransaction startTransaction(TransactionId transactionId, Instant startedAt) {
@@ -127,6 +176,19 @@ public final class VendingMachine {
         }
         currentTransaction.requireActive();
         return currentTransaction;
+    }
+
+    private void validateProductSelection(Slot slot, Product product) {
+        if (!product.isActive()) {
+            throw new VendingDomainException(
+                    VendingErrorCode.PRODUCT_INACTIVE,
+                    "Product is not active: " + product.id());
+        }
+        if (!slot.productId().equals(product.id())) {
+            throw new VendingDomainException(
+                    VendingErrorCode.PRODUCT_NOT_ASSIGNED_TO_SLOT,
+                    "Product is not assigned to slot: " + slot.code());
+        }
     }
 
     private void requireActiveMachine() {
