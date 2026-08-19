@@ -29,14 +29,15 @@ class MoneyInsertionServiceTest {
 
     @Test
     void validatesAndInsertsSupportedMoney() {
-        Money balance = service.insert(machine, transactionId, 20);
+        Money balance = service.insert(machine, transactionId, 20, Instant.parse("2026-08-19T12:00:01Z"));
 
         assertThat(balance).isEqualTo(Money.of(20));
     }
 
     @Test
     void invalidValueDoesNotAffectBalanceOrEscrow() {
-        assertThatThrownBy(() -> service.insert(machine, transactionId, 13))
+        assertThatThrownBy(() -> service.insert(
+                machine, transactionId, 13, Instant.parse("2026-08-19T12:00:01Z")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unsupported denomination: 13");
         assertThat(machine.currentTransaction().orElseThrow().balance()).isEqualTo(Money.of(0));

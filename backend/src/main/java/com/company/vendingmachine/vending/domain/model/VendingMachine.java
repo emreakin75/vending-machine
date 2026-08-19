@@ -1,14 +1,27 @@
 package com.company.vendingmachine.vending.domain.model;
 
-import com.company.vendingmachine.product.domain.model.ProductId;
 import com.company.vendingmachine.product.domain.model.Product;
+import com.company.vendingmachine.product.domain.model.ProductId;
+import com.company.vendingmachine.shared.domain.event.DomainEvent;
+import com.company.vendingmachine.shared.domain.event.EventMetadata;
 import com.company.vendingmachine.shared.domain.model.Money;
+import com.company.vendingmachine.vending.domain.event.ChangeReturned;
+import com.company.vendingmachine.vending.domain.event.MoneyAccepted;
+import com.company.vendingmachine.vending.domain.event.MoneyRefunded;
+import com.company.vendingmachine.vending.domain.event.ProductDispensed;
+import com.company.vendingmachine.vending.domain.event.ProductSelected;
+import com.company.vendingmachine.vending.domain.event.PurchaseCompleted;
+import com.company.vendingmachine.vending.domain.event.StockDepleted;
+import com.company.vendingmachine.vending.domain.event.TransactionExpired;
+import com.company.vendingmachine.vending.domain.event.TransactionStarted;
 import com.company.vendingmachine.vending.domain.service.ChangeCalculator;
 import com.company.vendingmachine.vending.domain.service.TransactionExpirationPolicy;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -22,6 +35,7 @@ public final class VendingMachine {
     private final MachineSerialNumber serialNumber;
     private final Map<SlotCode, Slot> slots = new LinkedHashMap<>();
     private final CashInventory cashInventory = CashInventory.empty();
+    private final List<DomainEvent> domainEvents = new ArrayList<>();
     private MachineStatus status;
     private VendingTransaction currentTransaction;
 
@@ -101,7 +115,7 @@ public final class VendingMachine {
         cashInventory.withdraw(change);
         transaction.complete(completedAt);
 
-        return new PurchaseResult(
+        PurchaseResult result = new PurchaseResult(
                 transaction.id(),
                 product.id(),
                 product.name(),
@@ -109,6 +123,24 @@ public final class VendingMachine {
                 product.price(),
                 change,
                 completedAt);
+        domainEvents.add(new ProductSelected(
+                eventMetadata(completedAt), transaction.id(), product.id(), slot.code()));
+        domainEvents.add(new ProductDispensed(
+                eventMetadata(completedAt), transaction.id(), product.id(), slot.code(), slot.quantity()));
+        if (!slot.isAvailable()) {
+            domainEvents.add(new StockDepleted(eventMetadata(completedAt), product.id(), slot.code()));
+        }
+        if (!change.isEmpty()) {
+            domainEvents.add(new ChangeReturned(eventMetadata(completedAt), transaction.id(), change));
+        }
+        domainEvents.add(new PurchaseCompleted(
+                eventMetadata(completedAt),
+                transaction.id(),
+                product.id(),
+                product.name(),
+                product.price(),
+                change));
+        return result;
     }
 
     public VendingTransaction startTransaction(TransactionId transactionId, Instant startedAt) {
@@ -118,13 +150,17 @@ public final class VendingMachine {
             throw new IllegalStateException("Machine already has an active transaction");
         }
         currentTransaction = new VendingTransaction(transactionId, startedAt);
+        domainEvents.add(new TransactionStarted(eventMetadata(startedAt), transactionId));
         return currentTransaction;
     }
 
-    public Money insertMoney(TransactionId transactionId, Denomination denomination) {
+    public Money insertMoney(TransactionId transactionId, Denomination denomination, Instant acceptedAt) {
         requireActiveMachine();
+        Objects.requireNonNull(acceptedAt, "Money acceptance time cannot be null");
         VendingTransaction transaction = requiredTransaction(transactionId);
         transaction.insertMoney(denomination);
+        domainEvents.add(new MoneyAccepted(
+                eventMetadata(acceptedAt), transactionId, denomination, transaction.balance()));
         return transaction.balance();
     }
 
@@ -134,7 +170,14 @@ public final class VendingMachine {
 
     public RefundResult refund(TransactionId transactionId, Instant refundedAt) {
         requireActiveMachine();
-        return matchingTransaction(transactionId).refund(refundedAt);
+        VendingTransaction transaction = matchingTransaction(transactionId);
+        boolean alreadyRefunded = transaction.status() == TransactionStatus.REFUNDED;
+        RefundResult result = transaction.refund(refundedAt);
+        if (!alreadyRefunded) {
+            domainEvents.add(new MoneyRefunded(
+                    eventMetadata(result.refundedAt()), transactionId, result.returnedMoney()));
+        }
+        return result;
     }
 
     public Optional<ExpirationResult> expireTransaction(
@@ -147,7 +190,15 @@ public final class VendingMachine {
         if (!expirationPolicy.isExpired(transaction, now)) {
             return Optional.empty();
         }
-        return Optional.of(transaction.expire(now));
+        ExpirationResult result = transaction.expire(now);
+        domainEvents.add(new TransactionExpired(eventMetadata(now), transactionId, result.returnedMoney()));
+        return Optional.of(result);
+    }
+
+    public List<DomainEvent> pullDomainEvents() {
+        List<DomainEvent> pulledEvents = List.copyOf(domainEvents);
+        domainEvents.clear();
+        return pulledEvents;
     }
 
     public Optional<Slot> slot(SlotCode slotCode) {
@@ -219,5 +270,9 @@ public final class VendingMachine {
         if (status != MachineStatus.ACTIVE) {
             throw new IllegalStateException("Vending machine is not active: " + serialNumber);
         }
+    }
+
+    private EventMetadata eventMetadata(Instant occurredAt) {
+        return EventMetadata.create(id, occurredAt);
     }
 }

@@ -35,8 +35,8 @@ class VendingMachinePurchaseTest {
     @Test
     void completesPurchaseAndSettlesStockCashAndChange() {
         machine.refillCash(Denomination.FIVE, 1);
-        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
-        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
+        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(2));
 
         PurchaseResult result = machine.selectProduct(
                 TRANSACTION_ID, SLOT_CODE, coke, changeCalculator, COMPLETED_AT);
@@ -57,7 +57,7 @@ class VendingMachinePurchaseTest {
     @Test
     void exactPaymentCompletesWithoutChange() {
         Product gum = Product.create(PRODUCT_ID, "Gum", Money.of(20));
-        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
 
         PurchaseResult result = machine.selectProduct(
                 TRANSACTION_ID, SLOT_CODE, gum, changeCalculator, COMPLETED_AT);
@@ -68,7 +68,7 @@ class VendingMachinePurchaseTest {
 
     @Test
     void insufficientBalanceLeavesAllStateUntouched() {
-        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
 
         assertFailureLeavesStateUntouched(VendingErrorCode.INSUFFICIENT_BALANCE);
     }
@@ -78,7 +78,7 @@ class VendingMachinePurchaseTest {
         VendingMachine emptyMachine = VendingMachine.create(MachineId.generate(), MachineSerialNumber.of("VM-002"));
         emptyMachine.addSlot(SlotId.generate(), SLOT_CODE, PRODUCT_ID, 0);
         emptyMachine.startTransaction(TRANSACTION_ID, STARTED_AT);
-        emptyMachine.insertMoney(TRANSACTION_ID, Denomination.FIFTY);
+        emptyMachine.insertMoney(TRANSACTION_ID, Denomination.FIFTY, STARTED_AT.plusSeconds(1));
         machine = emptyMachine;
 
         assertFailureLeavesStateUntouched(VendingErrorCode.PRODUCT_OUT_OF_STOCK);
@@ -86,14 +86,14 @@ class VendingMachinePurchaseTest {
 
     @Test
     void unavailableChangeLeavesAllStateUntouched() {
-        machine.insertMoney(TRANSACTION_ID, Denomination.FIFTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.FIFTY, STARTED_AT.plusSeconds(1));
 
         assertFailureLeavesStateUntouched(VendingErrorCode.CHANGE_NOT_AVAILABLE);
     }
 
     @Test
     void inactiveProductLeavesAllStateUntouched() {
-        machine.insertMoney(TRANSACTION_ID, Denomination.FIFTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.FIFTY, STARTED_AT.plusSeconds(1));
         coke.deactivate();
 
         assertFailureLeavesStateUntouched(VendingErrorCode.PRODUCT_INACTIVE);
@@ -101,7 +101,7 @@ class VendingMachinePurchaseTest {
 
     @Test
     void productAssignedToAnotherSlotIsRejected() {
-        machine.insertMoney(TRANSACTION_ID, Denomination.FIFTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.FIFTY, STARTED_AT.plusSeconds(1));
         Product other = Product.create(ProductId.generate(), "Water", Money.of(25));
 
         assertThatThrownBy(() -> machine.selectProduct(
@@ -115,10 +115,11 @@ class VendingMachinePurchaseTest {
     @Test
     void completedTransactionCannotBeReused() {
         Product gum = Product.create(PRODUCT_ID, "Gum", Money.of(20));
-        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
         machine.selectProduct(TRANSACTION_ID, SLOT_CODE, gum, changeCalculator, COMPLETED_AT);
 
-        assertThatThrownBy(() -> machine.insertMoney(TRANSACTION_ID, Denomination.FIVE))
+        assertThatThrownBy(() -> machine.insertMoney(
+                TRANSACTION_ID, Denomination.FIVE, COMPLETED_AT.plusSeconds(1)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Transaction is not active: " + TRANSACTION_ID);
     }

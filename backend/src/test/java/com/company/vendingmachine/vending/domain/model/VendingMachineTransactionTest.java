@@ -45,7 +45,8 @@ class VendingMachineTransactionTest {
     void insertsMoneyIntoMatchingTransaction() {
         machine.startTransaction(TRANSACTION_ID, STARTED_AT);
 
-        Money balance = machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
+        Money balance = machine.insertMoney(
+                TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
 
         assertThat(balance).isEqualTo(Money.of(20));
         assertThat(machine.currentTransaction().orElseThrow().insertedMoney()).containsExactly(Denomination.TWENTY);
@@ -56,7 +57,8 @@ class VendingMachineTransactionTest {
         machine.startTransaction(TRANSACTION_ID, STARTED_AT);
         TransactionId otherId = TransactionId.generate();
 
-        assertThatThrownBy(() -> machine.insertMoney(otherId, Denomination.TWENTY))
+        assertThatThrownBy(() -> machine.insertMoney(
+                otherId, Denomination.TWENTY, STARTED_AT.plusSeconds(1)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Transaction does not belong to this machine: " + otherId);
         assertThat(machine.currentTransaction().orElseThrow().balance()).isEqualTo(Money.of(0));

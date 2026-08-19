@@ -24,7 +24,7 @@ class VendingMachineExpirationTest {
     void setUp() {
         machine = VendingMachine.create(MachineId.generate(), MachineSerialNumber.of("VM-001"));
         machine.startTransaction(TRANSACTION_ID, STARTED_AT);
-        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY);
+        machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
     }
 
     @Test
@@ -57,7 +57,8 @@ class VendingMachineExpirationTest {
     void expiredTransactionCannotBeReused() {
         machine.expireTransaction(TRANSACTION_ID, STARTED_AT.plus(Duration.ofMinutes(5)), policy);
 
-        assertThatThrownBy(() -> machine.insertMoney(TRANSACTION_ID, Denomination.FIVE))
+        assertThatThrownBy(() -> machine.insertMoney(
+                TRANSACTION_ID, Denomination.FIVE, STARTED_AT.plus(Duration.ofMinutes(6))))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Transaction is not active: " + TRANSACTION_ID);
     }

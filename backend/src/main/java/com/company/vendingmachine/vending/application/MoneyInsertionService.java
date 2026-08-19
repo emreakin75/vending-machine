@@ -6,6 +6,7 @@ import com.company.vendingmachine.vending.domain.model.TransactionId;
 import com.company.vendingmachine.vending.domain.model.VendingMachine;
 import com.company.vendingmachine.vending.domain.service.MoneyValidator;
 
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -19,9 +20,9 @@ public final class MoneyInsertionService {
         this.moneyValidator = Objects.requireNonNull(moneyValidator, "Money validator cannot be null");
     }
 
-    public Money insert(VendingMachine machine, TransactionId transactionId, int value) {
+    public Money insert(VendingMachine machine, TransactionId transactionId, int value, Instant acceptedAt) {
         Objects.requireNonNull(machine, "Vending machine cannot be null");
         Denomination denomination = moneyValidator.validate(value);
-        return machine.insertMoney(transactionId, denomination);
+        return machine.insertMoney(transactionId, denomination, acceptedAt);
     }
 }
