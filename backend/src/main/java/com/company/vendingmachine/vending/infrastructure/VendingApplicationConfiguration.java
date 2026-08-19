@@ -1,6 +1,7 @@
 package com.company.vendingmachine.vending.infrastructure;
 
 import com.company.vendingmachine.shared.application.outbox.EventSerializer;
+import com.company.vendingmachine.shared.application.idempotency.RequestHasher;
 import com.company.vendingmachine.shared.application.outbox.OutboxRepository;
 import com.company.vendingmachine.shared.application.outbox.OutboxWriter;
 import com.company.vendingmachine.shared.infrastructure.outbox.JacksonEventSerializer;
@@ -55,5 +56,10 @@ public class VendingApplicationConfiguration {
     @Bean
     Clock vendingClock() {
         return Clock.systemUTC();
+    }
+
+    @Bean
+    RequestHasher requestHasher(ObjectMapper objectMapper) {
+        return new RequestHasher(objectMapper);
     }
 }

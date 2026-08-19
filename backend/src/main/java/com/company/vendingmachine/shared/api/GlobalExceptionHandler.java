@@ -1,6 +1,7 @@
 package com.company.vendingmachine.shared.api;
 
 import com.company.vendingmachine.shared.application.ResourceNotFoundException;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyConflictException;
 import com.company.vendingmachine.vending.domain.model.VendingDomainException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(VendingDomainException.class)
     ProblemDetail handleDomainConflict(VendingDomainException exception, HttpServletRequest request) {
         return problem(HttpStatus.CONFLICT, exception.code().name(), exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ProblemDetail handleIdempotencyConflict(
+            IdempotencyConflictException exception,
+            HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", exception.getMessage(), request);
     }
 
     @ExceptionHandler(IllegalStateException.class)

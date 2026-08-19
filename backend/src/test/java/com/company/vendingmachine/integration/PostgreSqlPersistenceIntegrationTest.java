@@ -7,6 +7,10 @@ import com.company.vendingmachine.shared.application.outbox.OutboxMessage;
 import com.company.vendingmachine.shared.application.outbox.OutboxRepository;
 import com.company.vendingmachine.shared.application.outbox.OutboxStatus;
 import com.company.vendingmachine.shared.domain.model.Money;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyOperation;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyRecord;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyRepository;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyScope;
 import com.company.vendingmachine.vending.domain.model.Denomination;
 import com.company.vendingmachine.vending.domain.model.MachineId;
 import com.company.vendingmachine.vending.domain.model.MachineSerialNumber;
@@ -59,6 +63,9 @@ class PostgreSqlPersistenceIntegrationTest {
 
     @Autowired
     private OutboxRepository outboxRepository;
+
+    @Autowired
+    private IdempotencyRepository idempotencyRepository;
 
     @Autowired
     private JdbcClient jdbcClient;
@@ -128,5 +135,25 @@ class PostgreSqlPersistenceIntegrationTest {
         assertThat(restored.id()).isEqualTo(message.id());
         assertThat(restored.payload()).isEqualTo("{\"value\":20}");
         assertThat(restored.status()).isEqualTo(OutboxStatus.PENDING);
+    }
+
+    @Test
+    void idempotencyRepositoryRoundTripsScopedResponse() {
+        IdempotencyScope scope = new IdempotencyScope(
+                UUID.randomUUID(),
+                MachineId.of("20000000-0000-0000-0000-000000000001"),
+                TransactionId.generate(),
+                IdempotencyOperation.INSERT_MONEY);
+        IdempotencyRecord record = new IdempotencyRecord(
+                UUID.randomUUID(),
+                scope,
+                "a".repeat(64),
+                200,
+                "{\"balance\":20}",
+                Instant.parse("2026-08-19T12:00:00Z"));
+
+        idempotencyRepository.save(record);
+
+        assertThat(idempotencyRepository.findByScope(scope)).contains(record);
     }
 }

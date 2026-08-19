@@ -1,6 +1,8 @@
 package com.company.vendingmachine.vending.api;
 
 import com.company.vendingmachine.product.domain.model.ProductId;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyResult;
+import com.company.vendingmachine.shared.application.idempotency.IdempotencyService;
 import com.company.vendingmachine.shared.domain.model.Money;
 import com.company.vendingmachine.vending.application.VendingMachineApplicationService;
 import com.company.vendingmachine.vending.domain.model.Change;
@@ -16,6 +18,7 @@ import com.company.vendingmachine.vending.domain.model.VendingDomainException;
 import com.company.vendingmachine.vending.domain.model.VendingErrorCode;
 import com.company.vendingmachine.vending.domain.model.VendingMachine;
 import com.company.vendingmachine.vending.domain.model.VendingTransaction;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -26,7 +29,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -43,12 +51,26 @@ class TransactionControllerTest {
             ProductId.of("c01d9a21-7f03-44bd-a20a-7900ce10c244");
     private static final Instant STARTED_AT = Instant.parse("2026-08-19T12:00:00Z");
     private static final Instant COMPLETED_AT = Instant.parse("2026-08-19T12:01:00Z");
+    private static final UUID IDEMPOTENCY_KEY =
+            UUID.fromString("f27a664b-dbc6-4d5d-981e-82bd16d279bb");
 
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
     private VendingMachineApplicationService service;
+
+    @MockitoBean
+    private IdempotencyService idempotencyService;
+
+    @BeforeEach
+    void executeIdempotentOperationImmediately() {
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            Supplier<Object> operation = invocation.getArgument(4, Supplier.class);
+            return new IdempotencyResult<>(operation.get(), invocation.getArgument(2), false);
+        }).when(idempotencyService).execute(any(), any(), anyInt(), any(), any());
+    }
 
     @Test
     void startsTransaction() throws Exception {
@@ -78,6 +100,7 @@ class TransactionControllerTest {
     void insertsMoneyAndReturnsUpdatedTransaction() throws Exception {
         VendingMachine machine = machineContainingTransaction();
         machine.insertMoney(TRANSACTION_ID, Denomination.TWENTY, STARTED_AT.plusSeconds(1));
+        when(service.getMachine(MACHINE)).thenReturn(machine);
         when(service.insertMoney(MACHINE, TRANSACTION_ID, 20)).thenReturn(Money.of(20));
         when(service.getTransaction(MACHINE, TRANSACTION_ID)).thenReturn(
                 machine.currentTransaction().orElseThrow());
@@ -86,9 +109,12 @@ class TransactionControllerTest {
                         "/api/v1/machines/{machineId}/transactions/{transactionId}/money",
                         MACHINE,
                         TRANSACTION_ID)
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"denomination\":20}"))
                 .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Idempotency-Replayed", "false"))
                 .andExpect(jsonPath("$.balance.amount").value(20))
                 .andExpect(jsonPath("$.insertedMoney[0]").value(20));
     }
@@ -124,12 +150,14 @@ class TransactionControllerTest {
                 TRANSACTION_ID,
                 ReturnedMoney.of(List.of(Denomination.TWENTY, Denomination.TEN)),
                 COMPLETED_AT);
+        when(service.getMachine(MACHINE)).thenReturn(machineContainingTransaction());
         when(service.refund(MACHINE, TRANSACTION_ID)).thenReturn(result);
 
         mockMvc.perform(post(
                         "/api/v1/machines/{machineId}/transactions/{transactionId}/refund",
                         MACHINE,
-                        TRANSACTION_ID))
+                        TRANSACTION_ID)
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total.amount").value(30))
                 .andExpect(jsonPath("$.returnedDenominations[0]").value(20))
@@ -142,10 +170,22 @@ class TransactionControllerTest {
                         "/api/v1/machines/{machineId}/transactions/{transactionId}/money",
                         MACHINE,
                         TRANSACTION_ID)
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"denomination\":0}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void monetaryOperationRequiresIdempotencyKey() throws Exception {
+        mockMvc.perform(post(
+                        "/api/v1/machines/{machineId}/transactions/{transactionId}/money",
+                        MACHINE,
+                        TRANSACTION_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"denomination\":20}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
