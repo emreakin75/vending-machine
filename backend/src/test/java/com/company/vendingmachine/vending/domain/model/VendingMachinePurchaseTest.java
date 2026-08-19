@@ -50,6 +50,7 @@ class VendingMachinePurchaseTest {
         assertThat(machine.cashInventory().quantity(Denomination.FIVE)).isZero();
         assertThat(machine.cashInventory().quantity(Denomination.TWENTY)).isEqualTo(2);
         assertThat(machine.currentTransaction().orElseThrow().status()).isEqualTo(TransactionStatus.COMPLETED);
+        assertThat(machine.currentTransaction().orElseThrow().balance()).isEqualTo(Money.of(0));
         assertThat(machine.currentTransaction().orElseThrow().completedAt()).isEqualTo(COMPLETED_AT);
     }
 

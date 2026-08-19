@@ -18,6 +18,8 @@ public final class VendingTransaction {
     private Money balance = Money.of(0);
     private TransactionStatus status = TransactionStatus.ACTIVE;
     private Instant completedAt;
+    private Instant refundedAt;
+    private Instant expiredAt;
 
     VendingTransaction(TransactionId id, Instant startedAt) {
         this.id = Objects.requireNonNull(id, "Transaction id cannot be null");
@@ -42,7 +44,28 @@ public final class VendingTransaction {
     void complete(Instant completionTime) {
         requireActive();
         completedAt = Objects.requireNonNull(completionTime, "Completion time cannot be null");
+        balance = Money.of(0);
         status = TransactionStatus.COMPLETED;
+    }
+
+    RefundResult refund(Instant refundTime) {
+        Objects.requireNonNull(refundTime, "Refund time cannot be null");
+        if (status == TransactionStatus.REFUNDED) {
+            return new RefundResult(id, ReturnedMoney.of(insertedMoney), refundedAt);
+        }
+        requireActive();
+        refundedAt = refundTime;
+        balance = Money.of(0);
+        status = TransactionStatus.REFUNDED;
+        return new RefundResult(id, ReturnedMoney.of(insertedMoney), refundedAt);
+    }
+
+    ExpirationResult expire(Instant expirationTime) {
+        requireActive();
+        expiredAt = Objects.requireNonNull(expirationTime, "Expiration time cannot be null");
+        balance = Money.of(0);
+        status = TransactionStatus.EXPIRED;
+        return new ExpirationResult(id, ReturnedMoney.of(insertedMoney), expiredAt);
     }
 
     public TransactionId id() {
@@ -67,5 +90,13 @@ public final class VendingTransaction {
 
     public Instant completedAt() {
         return completedAt;
+    }
+
+    public Instant refundedAt() {
+        return refundedAt;
+    }
+
+    public Instant expiredAt() {
+        return expiredAt;
     }
 }

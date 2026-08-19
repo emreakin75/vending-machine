@@ -4,6 +4,7 @@ import com.company.vendingmachine.product.domain.model.ProductId;
 import com.company.vendingmachine.product.domain.model.Product;
 import com.company.vendingmachine.shared.domain.model.Money;
 import com.company.vendingmachine.vending.domain.service.ChangeCalculator;
+import com.company.vendingmachine.vending.domain.service.TransactionExpirationPolicy;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -131,6 +132,24 @@ public final class VendingMachine {
         return Optional.ofNullable(currentTransaction);
     }
 
+    public RefundResult refund(TransactionId transactionId, Instant refundedAt) {
+        requireActiveMachine();
+        return matchingTransaction(transactionId).refund(refundedAt);
+    }
+
+    public Optional<ExpirationResult> expireTransaction(
+            TransactionId transactionId,
+            Instant now,
+            TransactionExpirationPolicy expirationPolicy) {
+        Objects.requireNonNull(expirationPolicy, "Expiration policy cannot be null");
+        VendingTransaction transaction = matchingTransaction(transactionId);
+        transaction.requireActive();
+        if (!expirationPolicy.isExpired(transaction, now)) {
+            return Optional.empty();
+        }
+        return Optional.of(transaction.expire(now));
+    }
+
     public Optional<Slot> slot(SlotCode slotCode) {
         Objects.requireNonNull(slotCode, "Slot code cannot be null");
         return Optional.ofNullable(slots.get(slotCode));
@@ -170,11 +189,16 @@ public final class VendingMachine {
     }
 
     private VendingTransaction requiredTransaction(TransactionId transactionId) {
+        VendingTransaction transaction = matchingTransaction(transactionId);
+        transaction.requireActive();
+        return transaction;
+    }
+
+    private VendingTransaction matchingTransaction(TransactionId transactionId) {
         Objects.requireNonNull(transactionId, "Transaction id cannot be null");
         if (currentTransaction == null || !currentTransaction.id().equals(transactionId)) {
             throw new IllegalArgumentException("Transaction does not belong to this machine: " + transactionId);
         }
-        currentTransaction.requireActive();
         return currentTransaction;
     }
 
