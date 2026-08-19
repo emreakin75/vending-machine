@@ -18,6 +18,7 @@ public final class VendingMachine {
     private final MachineId id;
     private final MachineSerialNumber serialNumber;
     private final Map<SlotCode, Slot> slots = new LinkedHashMap<>();
+    private final CashInventory cashInventory = CashInventory.empty();
     private MachineStatus status;
     private VendingTransaction currentTransaction;
 
@@ -50,6 +51,14 @@ public final class VendingMachine {
 
     public void decreaseStock(SlotCode slotCode) {
         requiredSlot(slotCode).decreaseStock();
+    }
+
+    public void refillCash(Denomination denomination, int amount) {
+        cashInventory.refill(denomination, amount);
+    }
+
+    public CashInventory cashInventory() {
+        return cashInventory;
     }
 
     public VendingTransaction startTransaction(TransactionId transactionId, Instant startedAt) {

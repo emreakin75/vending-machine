@@ -123,4 +123,11 @@ class VendingMachineTest {
         machine.activate();
         assertThat(machine.status()).isEqualTo(MachineStatus.ACTIVE);
     }
+
+    @Test
+    void refillsMachineCashInventory() {
+        machine.refillCash(Denomination.FIVE, 4);
+
+        assertThat(machine.cashInventory().quantity(Denomination.FIVE)).isEqualTo(4);
+    }
 }
