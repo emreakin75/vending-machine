@@ -8,5 +8,7 @@ public interface OutboxRepository {
 
     List<OutboxMessage> findReadyForPublish(int limit, int maximumRetries);
 
+    List<OutboxMessage> findAll();
+
     void save(OutboxMessage message);
 }

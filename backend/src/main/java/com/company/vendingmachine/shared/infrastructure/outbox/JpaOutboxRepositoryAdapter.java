@@ -38,6 +38,12 @@ public class JpaOutboxRepositoryAdapter implements OutboxRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<OutboxMessage> findAll() {
+        return repository.findAll().stream().map(OutboxJpaEntity::toDomain).toList();
+    }
+
+    @Override
     @Transactional
     public void save(OutboxMessage message) {
         repository.save(OutboxJpaEntity.from(message));

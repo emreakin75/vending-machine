@@ -23,6 +23,11 @@ final class InMemoryOutboxRepository implements OutboxRepository {
     }
 
     @Override
+    public List<OutboxMessage> findAll() {
+        return all();
+    }
+
+    @Override
     public void save(OutboxMessage message) {
         messages.putIfAbsent(message.id(), message);
     }
