@@ -4,6 +4,7 @@ import com.company.vendingmachine.shared.application.ResourceNotFoundException;
 import com.company.vendingmachine.shared.application.idempotency.IdempotencyConflictException;
 import com.company.vendingmachine.vending.domain.model.VendingDomainException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -32,6 +33,17 @@ public class GlobalExceptionHandler {
             IdempotencyConflictException exception,
             HttpServletRequest request) {
         return problem(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ProblemDetail handleConcurrentModification(
+            OptimisticLockingFailureException exception,
+            HttpServletRequest request) {
+        return problem(
+                HttpStatus.CONFLICT,
+                "CONCURRENT_MODIFICATION",
+                "The vending machine was modified by another request. Please retry.",
+                request);
     }
 
     @ExceptionHandler(IllegalStateException.class)

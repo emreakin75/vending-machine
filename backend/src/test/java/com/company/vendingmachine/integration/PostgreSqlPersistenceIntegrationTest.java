@@ -18,14 +18,20 @@ import com.company.vendingmachine.vending.domain.model.SlotCode;
 import com.company.vendingmachine.vending.domain.model.SlotId;
 import com.company.vendingmachine.vending.domain.model.TransactionId;
 import com.company.vendingmachine.vending.domain.model.VendingMachine;
+import com.company.vendingmachine.vending.domain.service.BoundedChangeCalculator;
 import com.company.vendingmachine.vending.domain.repository.VendingMachineRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -33,6 +39,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -70,15 +80,24 @@ class PostgreSqlPersistenceIntegrationTest {
     @Autowired
     private JdbcClient jdbcClient;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @Test
     void liquibaseLoadsReviewerReadySeedData() {
         Integer products = jdbcClient.sql("SELECT COUNT(*) FROM product").query(Integer.class).single();
-        Integer machines = jdbcClient.sql("SELECT COUNT(*) FROM vending_machine").query(Integer.class).single();
-        Integer slots = jdbcClient.sql("SELECT COUNT(*) FROM machine_slot").query(Integer.class).single();
+        Integer seededMachines = jdbcClient.sql("""
+                SELECT COUNT(*) FROM vending_machine
+                WHERE id = '20000000-0000-0000-0000-000000000001'
+                """).query(Integer.class).single();
+        Integer seededSlots = jdbcClient.sql("""
+                SELECT COUNT(*) FROM machine_slot
+                WHERE machine_id = '20000000-0000-0000-0000-000000000001'
+                """).query(Integer.class).single();
 
         assertThat(products).isEqualTo(10);
-        assertThat(machines).isEqualTo(1);
-        assertThat(slots).isEqualTo(10);
+        assertThat(seededMachines).isEqualTo(1);
+        assertThat(seededSlots).isEqualTo(10);
         assertThat(machineRepository.findBySerialNumber("vm-001")).isPresent();
     }
 
@@ -155,5 +174,65 @@ class PostgreSqlPersistenceIntegrationTest {
         idempotencyRepository.save(record);
 
         assertThat(idempotencyRepository.findByScope(scope)).contains(record);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void optimisticLockAllowsOnlyOneConcurrentPurchaseOfLastItem() throws Exception {
+        ProductId productId = ProductId.of("10000000-0000-0000-0000-000000000001");
+        MachineId machineId = MachineId.generate();
+        TransactionId transactionId = TransactionId.generate();
+        VendingMachine machine = VendingMachine.create(
+                machineId,
+                MachineSerialNumber.of("VM-CONCURRENT-" + machineId.value().toString().substring(0, 8)));
+        machine.addSlot(SlotId.generate(), SlotCode.of("A1"), productId, 1);
+        machine = machineRepository.save(machine);
+        machine.startTransaction(transactionId, Instant.now());
+        machine.insertMoney(transactionId, Denomination.TWENTY, Instant.now());
+        machine.insertMoney(transactionId, Denomination.FIVE, Instant.now());
+        machineRepository.save(machine);
+
+        CyclicBarrier bothAggregatesLoaded = new CyclicBarrier(2);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<String> purchaseLastItem = () -> {
+                try {
+                    return transaction.execute(status -> {
+                        VendingMachine loaded = machineRepository.findById(machineId).orElseThrow();
+                        Product product = productRepository.findById(productId).orElseThrow();
+                        await(bothAggregatesLoaded);
+                        loaded.selectProduct(
+                                transactionId,
+                                SlotCode.of("A1"),
+                                product,
+                                new BoundedChangeCalculator(),
+                                Instant.now());
+                        machineRepository.save(loaded);
+                        return "PURCHASED";
+                    });
+                } catch (OptimisticLockingFailureException exception) {
+                    return "CONFLICT";
+                }
+            };
+
+            Future<String> first = executor.submit(purchaseLastItem);
+            Future<String> second = executor.submit(purchaseLastItem);
+
+            assertThat(List.of(first.get(), second.get()))
+                    .containsExactlyInAnyOrder("PURCHASED", "CONFLICT");
+        }
+
+        VendingMachine persisted = machineRepository.findById(machineId).orElseThrow();
+        assertThat(persisted.slot(SlotCode.of("A1")).orElseThrow().quantity()).isZero();
+    }
+
+    private static void await(CyclicBarrier barrier) {
+        try {
+            barrier.await();
+        } catch (Exception exception) {
+            throw new IllegalStateException("Concurrent purchase barrier failed", exception);
+        }
     }
 }

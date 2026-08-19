@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -204,6 +205,21 @@ class TransactionControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_BALANCE"))
                 .andExpect(jsonPath("$.detail").value("Insufficient balance"));
+    }
+
+    @Test
+    void mapsOptimisticLockConflictToProblemDetail() throws Exception {
+        when(service.selectProduct(MACHINE, TRANSACTION_ID, SlotCode.of("A2")))
+                .thenThrow(new ObjectOptimisticLockingFailureException(VendingMachine.class, MACHINE));
+
+        mockMvc.perform(post(
+                        "/api/v1/machines/{machineId}/transactions/{transactionId}/selection",
+                        MACHINE,
+                        TRANSACTION_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotCode\":\"A2\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
     }
 
     private VendingTransaction activeTransaction() {
