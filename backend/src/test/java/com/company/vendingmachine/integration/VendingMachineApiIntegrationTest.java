@@ -187,6 +187,18 @@ class VendingMachineApiIntegrationTest {
                 .andExpect(jsonPath("$.insertedMoney.length()").value(1));
     }
 
+    @Test
+    void publishesExecutableOpenApiDocumentationWithTagsExamplesAndIdempotencyHeader() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.title").value("Vending Machine API"))
+                .andExpect(jsonPath("$.tags[?(@.name == 'Transactions')]").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/machines/{machineId}/transactions/{transactionId}/money']"
+                        + ".post.parameters[?(@.name == 'Idempotency-Key')].required").value(true))
+                .andExpect(jsonPath("$.components.schemas.InsertMoneyRequest.properties.denomination.example")
+                        .value(20));
+    }
+
     private String startTransaction() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/machines/{machineId}/transactions", MACHINE))
                 .andExpect(status().isCreated())

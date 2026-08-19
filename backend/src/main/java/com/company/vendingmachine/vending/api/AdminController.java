@@ -12,6 +12,9 @@ import com.company.vendingmachine.vending.application.VendingMachineApplicationS
 import com.company.vendingmachine.vending.domain.model.Denomination;
 import com.company.vendingmachine.vending.domain.model.SlotCode;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +28,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin")
+@Tag(name = "Admin")
 public class AdminController {
 
     private final VendingMachineApplicationService service;
@@ -34,11 +38,13 @@ public class AdminController {
     }
 
     @GetMapping("/machines")
+    @Operation(summary = "List vending machines and inventory")
     public List<MachineResponse> machines() {
         return service.getMachines().stream().map(MachineResponse::from).toList();
     }
 
     @PostMapping("/machines/{machineId}/slots/{slotCode}/refill")
+    @Operation(summary = "Refill a product slot")
     public MachineResponse refillSlot(
             @PathVariable String machineId,
             @PathVariable String slotCode,
@@ -48,6 +54,7 @@ public class AdminController {
     }
 
     @PostMapping("/machines/{machineId}/cash/refill")
+    @Operation(summary = "Refill machine cash inventory")
     public MachineResponse refillCash(
             @PathVariable String machineId,
             @Valid @RequestBody RefillCashRequest request) {
@@ -58,22 +65,27 @@ public class AdminController {
     }
 
     @GetMapping("/products")
+    @Operation(summary = "List product catalog")
     public List<ProductResponse> products() {
         return service.getProducts().stream().map(ProductResponse::from).toList();
     }
 
     @PostMapping("/products")
     @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Create an active product")
     public ProductResponse createProduct(@Valid @RequestBody CreateProductRequest request) {
         return ProductResponse.from(service.createProduct(request.name(), Money.of(request.price())));
     }
 
     @GetMapping("/machines/{machineId}/purchases")
-    public List<PurchaseRecordResponse> purchases(@PathVariable String machineId) {
+    @Operation(summary = "List immutable purchase records for a machine")
+    public List<PurchaseRecordResponse> purchases(
+            @Parameter(example = "VM-001") @PathVariable String machineId) {
         return service.getPurchases(machineId).stream().map(PurchaseRecordResponse::from).toList();
     }
 
     @GetMapping("/outbox")
+    @Operation(summary = "Inspect transactional outbox messages")
     public List<OutboxResponse> outbox() {
         return service.getOutboxMessages().stream().map(OutboxResponse::from).toList();
     }
