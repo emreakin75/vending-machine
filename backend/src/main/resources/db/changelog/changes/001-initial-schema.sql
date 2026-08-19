@@ -1,0 +1,131 @@
+--liquibase formatted sql
+
+--changeset vending:001-initial-schema
+CREATE TABLE product (
+    id UUID PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    price BIGINT NOT NULL CHECK (price > 0),
+    active BOOLEAN NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE purchase_transaction (
+    id UUID PRIMARY KEY,
+    machine_id UUID NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    balance BIGINT NOT NULL CHECK (balance >= 0),
+    started_at TIMESTAMPTZ NOT NULL,
+    completed_at TIMESTAMPTZ,
+    refunded_at TIMESTAMPTZ,
+    expired_at TIMESTAMPTZ
+);
+
+CREATE TABLE vending_machine (
+    id UUID PRIMARY KEY,
+    serial_number VARCHAR(64) NOT NULL UNIQUE,
+    status VARCHAR(20) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    current_transaction_id UUID,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT fk_machine_current_transaction
+        FOREIGN KEY (current_transaction_id) REFERENCES purchase_transaction(id)
+);
+
+ALTER TABLE purchase_transaction
+    ADD CONSTRAINT fk_transaction_machine
+        FOREIGN KEY (machine_id) REFERENCES vending_machine(id);
+
+CREATE TABLE machine_slot (
+    id UUID PRIMARY KEY,
+    machine_id UUID NOT NULL,
+    slot_code VARCHAR(20) NOT NULL,
+    product_id UUID NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    CONSTRAINT fk_slot_machine FOREIGN KEY (machine_id) REFERENCES vending_machine(id) ON DELETE CASCADE,
+    CONSTRAINT fk_slot_product FOREIGN KEY (product_id) REFERENCES product(id),
+    CONSTRAINT uk_machine_slot_code UNIQUE (machine_id, slot_code)
+);
+
+CREATE TABLE cash_inventory (
+    machine_id UUID NOT NULL,
+    denomination VARCHAR(30) NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    PRIMARY KEY (machine_id, denomination),
+    CONSTRAINT fk_cash_machine FOREIGN KEY (machine_id) REFERENCES vending_machine(id) ON DELETE CASCADE
+);
+
+CREATE TABLE transaction_money (
+    transaction_id UUID NOT NULL,
+    denomination VARCHAR(30) NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    PRIMARY KEY (transaction_id, denomination),
+    CONSTRAINT fk_transaction_money FOREIGN KEY (transaction_id)
+        REFERENCES purchase_transaction(id) ON DELETE CASCADE
+);
+
+CREATE TABLE purchase (
+    id UUID PRIMARY KEY,
+    transaction_id UUID NOT NULL UNIQUE,
+    machine_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    product_name_snapshot VARCHAR(120) NOT NULL,
+    unit_price BIGINT NOT NULL CHECK (unit_price > 0),
+    change_amount BIGINT NOT NULL CHECK (change_amount >= 0),
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT fk_purchase_transaction FOREIGN KEY (transaction_id) REFERENCES purchase_transaction(id),
+    CONSTRAINT fk_purchase_machine FOREIGN KEY (machine_id) REFERENCES vending_machine(id),
+    CONSTRAINT fk_purchase_product FOREIGN KEY (product_id) REFERENCES product(id)
+);
+
+CREATE TABLE outbox_event (
+    id UUID PRIMARY KEY,
+    aggregate_id VARCHAR(64) NOT NULL,
+    event_type VARCHAR(120) NOT NULL,
+    payload JSONB NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    published_at TIMESTAMPTZ,
+    retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count >= 0),
+    last_error VARCHAR(1000)
+);
+
+CREATE INDEX idx_transaction_machine ON purchase_transaction(machine_id);
+CREATE INDEX idx_slot_machine ON machine_slot(machine_id);
+CREATE INDEX idx_purchase_machine_created ON purchase(machine_id, created_at DESC);
+CREATE INDEX idx_outbox_publish ON outbox_event(status, retry_count, created_at);
+
+INSERT INTO product (id, name, price, active, created_at, updated_at) VALUES
+('10000000-0000-0000-0000-000000000001', 'Water', 25, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000002', 'Coke', 35, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000003', 'Soda', 45, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000004', 'Snickers', 50, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000005', 'Chips', 40, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000006', 'Candy Bar', 30, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000007', 'Energy Drink', 60, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000008', 'Juice Box', 55, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000009', 'Protein Bar', 45, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+('10000000-0000-0000-0000-000000000010', 'Gum', 20, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO vending_machine (id, serial_number, status, version, created_at, updated_at) VALUES
+('20000000-0000-0000-0000-000000000001', 'VM-001', 'ACTIVE', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO machine_slot (id, machine_id, slot_code, product_id, quantity) VALUES
+('30000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'A1', '10000000-0000-0000-0000-000000000001', 10),
+('30000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000001', 'A2', '10000000-0000-0000-0000-000000000002', 10),
+('30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000001', 'A3', '10000000-0000-0000-0000-000000000003', 10),
+('30000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000001', 'A4', '10000000-0000-0000-0000-000000000004', 10),
+('30000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000001', 'A5', '10000000-0000-0000-0000-000000000005', 10),
+('30000000-0000-0000-0000-000000000006', '20000000-0000-0000-0000-000000000001', 'B1', '10000000-0000-0000-0000-000000000006', 10),
+('30000000-0000-0000-0000-000000000007', '20000000-0000-0000-0000-000000000001', 'B2', '10000000-0000-0000-0000-000000000007', 10),
+('30000000-0000-0000-0000-000000000008', '20000000-0000-0000-0000-000000000001', 'B3', '10000000-0000-0000-0000-000000000008', 10),
+('30000000-0000-0000-0000-000000000009', '20000000-0000-0000-0000-000000000001', 'B4', '10000000-0000-0000-0000-000000000009', 10),
+('30000000-0000-0000-0000-000000000010', '20000000-0000-0000-0000-000000000001', 'B5', '10000000-0000-0000-0000-000000000010', 10);
+
+INSERT INTO cash_inventory (machine_id, denomination, quantity) VALUES
+('20000000-0000-0000-0000-000000000001', 'FIVE', 20),
+('20000000-0000-0000-0000-000000000001', 'TEN', 20),
+('20000000-0000-0000-0000-000000000001', 'TWENTY', 15),
+('20000000-0000-0000-0000-000000000001', 'FIFTY', 10),
+('20000000-0000-0000-0000-000000000001', 'ONE_HUNDRED', 5);

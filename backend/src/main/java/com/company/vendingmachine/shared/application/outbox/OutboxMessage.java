@@ -39,6 +39,27 @@ public final class OutboxMessage {
         return new OutboxMessage(id, aggregateId, eventType, payload, createdAt);
     }
 
+    public static OutboxMessage restore(
+            UUID id,
+            String aggregateId,
+            String eventType,
+            String payload,
+            Instant createdAt,
+            OutboxStatus status,
+            Instant publishedAt,
+            int retryCount,
+            String lastError) {
+        OutboxMessage message = new OutboxMessage(id, aggregateId, eventType, payload, createdAt);
+        message.status = Objects.requireNonNull(status, "Outbox status cannot be null");
+        message.publishedAt = publishedAt;
+        if (retryCount < 0) {
+            throw new IllegalArgumentException("Retry count cannot be negative");
+        }
+        message.retryCount = retryCount;
+        message.lastError = lastError;
+        return message;
+    }
+
     public void markPublished(Instant publicationTime) {
         publishedAt = Objects.requireNonNull(publicationTime, "Publication time cannot be null");
         status = OutboxStatus.PUBLISHED;

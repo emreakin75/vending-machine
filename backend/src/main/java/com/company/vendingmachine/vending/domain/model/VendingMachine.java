@@ -38,15 +38,37 @@ public final class VendingMachine {
     private final List<DomainEvent> domainEvents = new ArrayList<>();
     private MachineStatus status;
     private VendingTransaction currentTransaction;
+    private long version;
 
-    private VendingMachine(MachineId id, MachineSerialNumber serialNumber, MachineStatus status) {
+    private VendingMachine(MachineId id, MachineSerialNumber serialNumber, MachineStatus status, long version) {
         this.id = Objects.requireNonNull(id, "Machine id cannot be null");
         this.serialNumber = Objects.requireNonNull(serialNumber, "Machine serial number cannot be null");
         this.status = Objects.requireNonNull(status, "Machine status cannot be null");
+        if (version < 0) {
+            throw new IllegalArgumentException("Machine version cannot be negative");
+        }
+        this.version = version;
     }
 
     public static VendingMachine create(MachineId id, MachineSerialNumber serialNumber) {
-        return new VendingMachine(id, serialNumber, MachineStatus.ACTIVE);
+        return new VendingMachine(id, serialNumber, MachineStatus.ACTIVE, 0);
+    }
+
+    public static VendingMachine restore(VendingMachineSnapshot snapshot) {
+        Objects.requireNonNull(snapshot, "Machine snapshot cannot be null");
+        VendingMachine machine = new VendingMachine(
+                snapshot.id(), snapshot.serialNumber(), snapshot.status(), snapshot.version());
+        snapshot.slots().forEach(slot -> machine.addSlot(
+                slot.id(), slot.code(), slot.productId(), slot.quantity()));
+        snapshot.cashQuantities().forEach((denomination, quantity) -> {
+            if (quantity > 0) {
+                machine.refillCash(denomination, quantity);
+            }
+        });
+        if (snapshot.currentTransaction() != null) {
+            machine.currentTransaction = VendingTransaction.restore(snapshot.currentTransaction());
+        }
+        return machine;
     }
 
     public void addSlot(SlotId slotId, SlotCode slotCode, ProductId productId, int initialQuantity) {
@@ -228,6 +250,27 @@ public final class VendingMachine {
 
     public MachineStatus status() {
         return status;
+    }
+
+    public long version() {
+        return version;
+    }
+
+    public VendingMachineSnapshot snapshot() {
+        List<SlotSnapshot> slotSnapshots = slots.values().stream()
+                .map(slot -> new SlotSnapshot(slot.id(), slot.code(), slot.productId(), slot.quantity()))
+                .toList();
+        TransactionSnapshot transactionSnapshot = currentTransaction == null
+                ? null
+                : currentTransaction.snapshot();
+        return new VendingMachineSnapshot(
+                id,
+                serialNumber,
+                status,
+                version,
+                slotSnapshots,
+                cashInventory.quantities(),
+                transactionSnapshot);
     }
 
     private Slot requiredSlot(SlotCode slotCode) {

@@ -26,6 +26,27 @@ public final class VendingTransaction {
         this.startedAt = Objects.requireNonNull(startedAt, "Transaction start time cannot be null");
     }
 
+    static VendingTransaction restore(TransactionSnapshot snapshot) {
+        Objects.requireNonNull(snapshot, "Transaction snapshot cannot be null");
+        VendingTransaction transaction = new VendingTransaction(snapshot.id(), snapshot.startedAt());
+        transaction.insertedMoney.addAll(snapshot.insertedMoney());
+        transaction.status = snapshot.status();
+        transaction.completedAt = snapshot.completedAt();
+        transaction.refundedAt = snapshot.refundedAt();
+        transaction.expiredAt = snapshot.expiredAt();
+        transaction.balance = snapshot.status() == TransactionStatus.ACTIVE
+                ? snapshot.insertedMoney().stream()
+                        .map(Denomination::asMoney)
+                        .reduce(Money.of(0), Money::add)
+                : Money.of(0);
+        return transaction;
+    }
+
+    TransactionSnapshot snapshot() {
+        return new TransactionSnapshot(
+                id, status, insertedMoney, startedAt, completedAt, refundedAt, expiredAt);
+    }
+
     void insertMoney(Denomination denomination) {
         requireActive();
         Objects.requireNonNull(denomination, "Inserted denomination cannot be null");

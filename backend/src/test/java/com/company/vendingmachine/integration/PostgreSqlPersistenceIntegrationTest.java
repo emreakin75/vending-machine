@@ -1,0 +1,132 @@
+package com.company.vendingmachine.integration;
+
+import com.company.vendingmachine.product.domain.model.Product;
+import com.company.vendingmachine.product.domain.model.ProductId;
+import com.company.vendingmachine.product.domain.repository.ProductRepository;
+import com.company.vendingmachine.shared.application.outbox.OutboxMessage;
+import com.company.vendingmachine.shared.application.outbox.OutboxRepository;
+import com.company.vendingmachine.shared.application.outbox.OutboxStatus;
+import com.company.vendingmachine.shared.domain.model.Money;
+import com.company.vendingmachine.vending.domain.model.Denomination;
+import com.company.vendingmachine.vending.domain.model.MachineId;
+import com.company.vendingmachine.vending.domain.model.MachineSerialNumber;
+import com.company.vendingmachine.vending.domain.model.SlotCode;
+import com.company.vendingmachine.vending.domain.model.SlotId;
+import com.company.vendingmachine.vending.domain.model.TransactionId;
+import com.company.vendingmachine.vending.domain.model.VendingMachine;
+import com.company.vendingmachine.vending.domain.repository.VendingMachineRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest
+@Testcontainers(disabledWithoutDocker = true)
+@Transactional
+class PostgreSqlPersistenceIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>("postgres:16-alpine")
+                    .withDatabaseName("vending_machine")
+                    .withUsername("vending")
+                    .withPassword("vending");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private VendingMachineRepository machineRepository;
+
+    @Autowired
+    private OutboxRepository outboxRepository;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Test
+    void liquibaseLoadsReviewerReadySeedData() {
+        Integer products = jdbcClient.sql("SELECT COUNT(*) FROM product").query(Integer.class).single();
+        Integer machines = jdbcClient.sql("SELECT COUNT(*) FROM vending_machine").query(Integer.class).single();
+        Integer slots = jdbcClient.sql("SELECT COUNT(*) FROM machine_slot").query(Integer.class).single();
+
+        assertThat(products).isEqualTo(10);
+        assertThat(machines).isEqualTo(1);
+        assertThat(slots).isEqualTo(10);
+        assertThat(machineRepository.findBySerialNumber("vm-001")).isPresent();
+    }
+
+    @Test
+    void productRepositoryRoundTripsDomainModel() {
+        Product product = Product.create(ProductId.generate(), "Test Product", Money.of(75));
+
+        productRepository.save(product);
+        Product restored = productRepository.findById(product.id()).orElseThrow();
+
+        assertThat(restored.id()).isEqualTo(product.id());
+        assertThat(restored.name()).isEqualTo("Test Product");
+        assertThat(restored.price()).isEqualTo(Money.of(75));
+        assertThat(restored.isActive()).isTrue();
+    }
+
+    @Test
+    void vendingMachineRepositoryRoundTripsAggregateState() {
+        VendingMachine machine = VendingMachine.create(MachineId.generate(), MachineSerialNumber.of("VM-TEST"));
+        machine.addSlot(
+                SlotId.generate(),
+                SlotCode.of("A1"),
+                ProductId.of("10000000-0000-0000-0000-000000000001"),
+                3);
+        machine.refillCash(Denomination.FIVE, 4);
+        VendingMachine persistedMachine = machineRepository.save(machine);
+        TransactionId transactionId = TransactionId.generate();
+        persistedMachine.startTransaction(transactionId, Instant.parse("2026-08-19T12:00:00Z"));
+        persistedMachine.insertMoney(
+                transactionId, Denomination.TWENTY, Instant.parse("2026-08-19T12:00:01Z"));
+
+        VendingMachine saved = machineRepository.save(persistedMachine);
+        VendingMachine restored = machineRepository.findById(saved.id()).orElseThrow();
+
+        assertThat(restored.serialNumber()).isEqualTo(MachineSerialNumber.of("VM-TEST"));
+        assertThat(restored.slot(SlotCode.of("A1")).orElseThrow().quantity()).isEqualTo(3);
+        assertThat(restored.cashInventory().quantity(Denomination.FIVE)).isEqualTo(4);
+        assertThat(restored.currentTransaction().orElseThrow().insertedMoney())
+                .containsExactly(Denomination.TWENTY);
+    }
+
+    @Test
+    void outboxRepositoryRoundTripsJsonPayloadAndStatus() {
+        OutboxMessage message = OutboxMessage.pending(
+                UUID.randomUUID(),
+                UUID.randomUUID().toString(),
+                "TestEvent",
+                "{\"value\":20}",
+                Instant.parse("2026-08-19T12:00:00Z"));
+
+        outboxRepository.saveAll(List.of(message));
+        OutboxMessage restored = outboxRepository.findReadyForPublish(10, 3).getFirst();
+
+        assertThat(restored.id()).isEqualTo(message.id());
+        assertThat(restored.payload()).isEqualTo("{\"value\":20}");
+        assertThat(restored.status()).isEqualTo(OutboxStatus.PENDING);
+    }
+}
