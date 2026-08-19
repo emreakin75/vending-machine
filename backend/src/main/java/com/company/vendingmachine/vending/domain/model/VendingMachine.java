@@ -62,10 +62,10 @@ public final class VendingMachine {
         return currentTransaction;
     }
 
-    public Money insertMoney(TransactionId transactionId, Money money) {
+    public Money insertMoney(TransactionId transactionId, Denomination denomination) {
         requireActiveMachine();
         VendingTransaction transaction = requiredTransaction(transactionId);
-        transaction.insertMoney(money);
+        transaction.insertMoney(denomination);
         return transaction.balance();
     }
 

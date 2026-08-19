@@ -14,7 +14,7 @@ public final class VendingTransaction {
 
     private final TransactionId id;
     private final Instant startedAt;
-    private final List<Money> insertedMoney = new ArrayList<>();
+    private final List<Denomination> insertedMoney = new ArrayList<>();
     private Money balance = Money.of(0);
     private TransactionStatus status = TransactionStatus.ACTIVE;
 
@@ -23,15 +23,12 @@ public final class VendingTransaction {
         this.startedAt = Objects.requireNonNull(startedAt, "Transaction start time cannot be null");
     }
 
-    void insertMoney(Money money) {
+    void insertMoney(Denomination denomination) {
         requireActive();
-        Objects.requireNonNull(money, "Inserted money cannot be null");
-        if (!money.isPositive()) {
-            throw new IllegalArgumentException("Inserted money must be positive");
-        }
+        Objects.requireNonNull(denomination, "Inserted denomination cannot be null");
 
-        Money newBalance = balance.add(money);
-        insertedMoney.add(money);
+        Money newBalance = balance.add(denomination.asMoney());
+        insertedMoney.add(denomination);
         balance = newBalance;
     }
 
@@ -49,7 +46,7 @@ public final class VendingTransaction {
         return startedAt;
     }
 
-    public List<Money> insertedMoney() {
+    public List<Denomination> insertedMoney() {
         return List.copyOf(insertedMoney);
     }
 
