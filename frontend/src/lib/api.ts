@@ -19,7 +19,17 @@ export type Machine = {
   serialNumber: string;
   status: "ACTIVE" | "INACTIVE";
   version: number;
+  slots: Slot[];
+  cashInventory: Record<string, number>;
   currentTransaction: Transaction | null;
+};
+
+export type Slot = {
+  id: string;
+  code: string;
+  productId: string;
+  quantity: number;
+  available: boolean;
 };
 
 export type Product = {
@@ -52,6 +62,28 @@ export type Refund = {
   total: Money;
   returnedDenominations: number[];
   refundedAt: string;
+};
+
+export type PurchaseRecord = {
+  id: string;
+  transactionId: string;
+  machineId: string;
+  productId: string;
+  productName: string;
+  unitPrice: Money;
+  changeAmount: Money;
+  createdAt: string;
+};
+
+export type OutboxEvent = {
+  id: string;
+  aggregateId: string;
+  eventType: string;
+  status: "PENDING" | "PUBLISHED" | "FAILED";
+  createdAt: string;
+  publishedAt: string | null;
+  retryCount: number;
+  lastError: string | null;
 };
 
 type ProblemDetail = {
@@ -150,4 +182,35 @@ export const vendingApi = {
         headers: { "Idempotency-Key": idempotencyKey },
       },
     ),
+};
+
+export const adminApi = {
+  machines: () => request<Machine[]>("/api/v1/admin/machines"),
+
+  products: () => request<Product[]>("/api/v1/admin/products"),
+
+  purchases: (machineId: string) =>
+    request<PurchaseRecord[]>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/purchases`,
+    ),
+
+  outbox: () => request<OutboxEvent[]>("/api/v1/admin/outbox"),
+
+  refillSlot: (machineId: string, slotCode: string, amount: number) =>
+    request<Machine>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/slots/${encodeURIComponent(slotCode)}/refill`,
+      { method: "POST", ...jsonBody({ amount }) },
+    ),
+
+  refillCash: (machineId: string, denomination: number, amount: number) =>
+    request<Machine>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/cash/refill`,
+      { method: "POST", ...jsonBody({ denomination, amount }) },
+    ),
+
+  createProduct: (name: string, price: number) =>
+    request<Product>("/api/v1/admin/products", {
+      method: "POST",
+      ...jsonBody({ name, price }),
+    }),
 };
