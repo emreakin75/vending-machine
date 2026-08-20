@@ -16,9 +16,12 @@ import com.company.vendingmachine.vending.domain.model.PurchaseResult;
 import com.company.vendingmachine.vending.domain.model.RefundResult;
 import com.company.vendingmachine.vending.domain.model.Slot;
 import com.company.vendingmachine.vending.domain.model.SlotCode;
+import com.company.vendingmachine.vending.domain.model.SlotId;
 import com.company.vendingmachine.vending.domain.model.TransactionId;
 import com.company.vendingmachine.vending.domain.model.TransactionStatus;
 import com.company.vendingmachine.vending.domain.model.VendingMachine;
+import com.company.vendingmachine.vending.domain.model.VendingDomainException;
+import com.company.vendingmachine.vending.domain.model.VendingErrorCode;
 import com.company.vendingmachine.vending.domain.model.VendingTransaction;
 import com.company.vendingmachine.vending.domain.repository.PurchaseRepository;
 import com.company.vendingmachine.vending.domain.repository.VendingMachineRepository;
@@ -80,6 +83,7 @@ public class VendingMachineApplicationService {
     public List<AvailableProduct> getAvailableProducts(String machineIdentifier) {
         VendingMachine machine = findMachine(machineIdentifier);
         return machine.slots().stream()
+                .filter(Slot::hasProduct)
                 .map(slot -> new AvailableProduct(
                         slot.code(),
                         slot.quantity(),
@@ -123,6 +127,11 @@ public class VendingMachineApplicationService {
         VendingMachine machine = findMachine(machineIdentifier);
         Slot slot = machine.slot(slotCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Slot not found: " + slotCode));
+        if (!slot.hasProduct()) {
+            throw new VendingDomainException(
+                    VendingErrorCode.PRODUCT_NOT_ASSIGNED_TO_SLOT,
+                    "No product is assigned to slot: " + slotCode);
+        }
         Product product = findProduct(slot.productId());
         PurchaseResult result = machine.selectProduct(
                 transactionId, slotCode, product, changeCalculator, clock.instant());
@@ -145,6 +154,51 @@ public class VendingMachineApplicationService {
     public VendingMachine refillSlot(String machineIdentifier, SlotCode slotCode, int amount) {
         VendingMachine machine = findMachine(machineIdentifier);
         machine.refillSlot(slotCode, amount);
+        return machineRepository.save(machine);
+    }
+
+    @Transactional
+    public VendingMachine createSlot(
+            String machineIdentifier,
+            SlotCode slotCode,
+            ProductId productId,
+            int quantity) {
+        VendingMachine machine = findMachine(machineIdentifier);
+        if (productId == null) {
+            if (quantity != 0) {
+                throw new IllegalArgumentException("An empty slot must have zero stock");
+            }
+            machine.addEmptySlot(SlotId.generate(), slotCode);
+        } else {
+            requireActiveProduct(productId);
+            machine.addSlot(SlotId.generate(), slotCode, productId, quantity);
+        }
+        return machineRepository.save(machine);
+    }
+
+    @Transactional
+    public VendingMachine assignProductToSlot(
+            String machineIdentifier,
+            SlotCode slotCode,
+            ProductId productId,
+            int quantity) {
+        VendingMachine machine = findMachine(machineIdentifier);
+        requireActiveProduct(productId);
+        machine.assignProductToSlot(slotCode, productId, quantity);
+        return machineRepository.save(machine);
+    }
+
+    @Transactional
+    public VendingMachine clearSlotProduct(String machineIdentifier, SlotCode slotCode) {
+        VendingMachine machine = findMachine(machineIdentifier);
+        machine.clearSlotProduct(slotCode);
+        return machineRepository.save(machine);
+    }
+
+    @Transactional
+    public VendingMachine removeSlot(String machineIdentifier, SlotCode slotCode) {
+        VendingMachine machine = findMachine(machineIdentifier);
+        machine.removeSlot(slotCode);
         return machineRepository.save(machine);
     }
 
@@ -205,6 +259,14 @@ public class VendingMachineApplicationService {
     private Product findProduct(ProductId id) {
         return productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
+    }
+
+    private Product requireActiveProduct(ProductId id) {
+        Product product = findProduct(id);
+        if (!product.isActive()) {
+            throw new IllegalArgumentException("Inactive product cannot be assigned to a slot: " + id);
+        }
+        return product;
     }
 
     private ResourceNotFoundException machineNotFound(String identifier) {

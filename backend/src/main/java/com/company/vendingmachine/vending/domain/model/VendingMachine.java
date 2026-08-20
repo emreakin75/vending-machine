@@ -72,6 +72,14 @@ public final class VendingMachine {
     }
 
     public void addSlot(SlotId slotId, SlotCode slotCode, ProductId productId, int initialQuantity) {
+        addSlotInternal(slotId, slotCode, productId, initialQuantity);
+    }
+
+    public void addEmptySlot(SlotId slotId, SlotCode slotCode) {
+        addSlotInternal(slotId, slotCode, null, 0);
+    }
+
+    private void addSlotInternal(SlotId slotId, SlotCode slotCode, ProductId productId, int initialQuantity) {
         Objects.requireNonNull(slotId, "Slot id cannot be null");
         Objects.requireNonNull(slotCode, "Slot code cannot be null");
         if (slots.containsKey(slotCode)) {
@@ -82,6 +90,21 @@ public final class VendingMachine {
             throw new IllegalArgumentException("Slot id already exists: " + slotId);
         }
         slots.put(slotCode, new Slot(slotId, slotCode, productId, initialQuantity));
+    }
+
+    public void assignProductToSlot(SlotCode slotCode, ProductId productId, int quantity) {
+        requiredSlot(slotCode).assignProduct(productId, quantity);
+    }
+
+    public void clearSlotProduct(SlotCode slotCode) {
+        requiredSlot(slotCode).clearProduct();
+    }
+
+    public void removeSlot(SlotCode slotCode) {
+        Objects.requireNonNull(slotCode, "Slot code cannot be null");
+        if (slots.remove(slotCode) == null) {
+            throw new IllegalArgumentException("Slot does not exist: " + slotCode);
+        }
     }
 
     public void refillSlot(SlotCode slotCode, int amount) {

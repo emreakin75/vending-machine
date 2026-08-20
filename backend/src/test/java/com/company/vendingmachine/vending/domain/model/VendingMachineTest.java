@@ -50,6 +50,73 @@ class VendingMachineTest {
     }
 
     @Test
+    void createsEmptySlotThenAssignsAndClearsProduct() {
+        machine.addEmptySlot(SLOT_ID, SLOT_CODE);
+
+        Slot empty = machine.slot(SLOT_CODE).orElseThrow();
+        assertThat(empty.hasProduct()).isFalse();
+        assertThat(empty.quantity()).isZero();
+        assertThat(empty.isAvailable()).isFalse();
+
+        machine.assignProductToSlot(SLOT_CODE, PRODUCT_ID, 7);
+
+        Slot assigned = machine.slot(SLOT_CODE).orElseThrow();
+        assertThat(assigned.productId()).isEqualTo(PRODUCT_ID);
+        assertThat(assigned.quantity()).isEqualTo(7);
+        assertThat(assigned.isAvailable()).isTrue();
+
+        machine.clearSlotProduct(SLOT_CODE);
+
+        Slot cleared = machine.slot(SLOT_CODE).orElseThrow();
+        assertThat(cleared.hasProduct()).isFalse();
+        assertThat(cleared.quantity()).isZero();
+    }
+
+    @Test
+    void replacesProductAndStockTogether() {
+        ProductId replacement = ProductId.generate();
+        machine.addSlot(SLOT_ID, SLOT_CODE, PRODUCT_ID, 10);
+
+        machine.assignProductToSlot(SLOT_CODE, replacement, 2);
+
+        Slot slot = machine.slot(SLOT_CODE).orElseThrow();
+        assertThat(slot.productId()).isEqualTo(replacement);
+        assertThat(slot.quantity()).isEqualTo(2);
+    }
+
+    @Test
+    void invalidReplacementLeavesExistingProductAndStockUntouched() {
+        ProductId replacement = ProductId.generate();
+        machine.addSlot(SLOT_ID, SLOT_CODE, PRODUCT_ID, 10);
+
+        assertThatThrownBy(() -> machine.assignProductToSlot(SLOT_CODE, replacement, -1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Slot quantity cannot be negative");
+
+        Slot slot = machine.slot(SLOT_CODE).orElseThrow();
+        assertThat(slot.productId()).isEqualTo(PRODUCT_ID);
+        assertThat(slot.quantity()).isEqualTo(10);
+    }
+
+    @Test
+    void rejectsRefillForEmptySlot() {
+        machine.addEmptySlot(SLOT_ID, SLOT_CODE);
+
+        assertThatThrownBy(() -> machine.refillSlot(SLOT_CODE, 1))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Cannot refill an empty slot: A1");
+    }
+
+    @Test
+    void removesSlot() {
+        machine.addSlot(SLOT_ID, SLOT_CODE, PRODUCT_ID, 10);
+
+        machine.removeSlot(SLOT_CODE);
+
+        assertThat(machine.slot(SLOT_CODE)).isEmpty();
+    }
+
+    @Test
     void rejectsDuplicateSlotCode() {
         machine.addSlot(SLOT_ID, SLOT_CODE, PRODUCT_ID, 10);
 

@@ -22,8 +22,12 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -197,6 +201,44 @@ class VendingMachineApiIntegrationTest {
                         + ".post.parameters[?(@.name == 'Idempotency-Key')].required").value(true))
                 .andExpect(jsonPath("$.components.schemas.InsertMoneyRequest.properties.denomination.example")
                         .value(20));
+    }
+
+    @Test
+    void adminCanCreateAssignClearAndDeleteProductSlots() throws Exception {
+        MvcResult createdProduct = mockMvc.perform(post("/api/v1/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Test Tonic\",\"price\":15}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String productId = objectMapper.readTree(createdProduct.getResponse().getContentAsString())
+                .required("id").asText();
+
+        mockMvc.perform(post("/api/v1/admin/machines/{machineId}/slots", MACHINE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"C1\",\"productId\":\"" + productId + "\",\"quantity\":3}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.slots[?(@.code == 'C1')].productId").value(productId))
+                .andExpect(jsonPath("$.slots[?(@.code == 'C1')].quantity").value(3));
+
+        mockMvc.perform(get("/api/v1/machines/{machineId}/products", MACHINE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.slotCode == 'C1')].product.name").value("Test Tonic"));
+
+        mockMvc.perform(put("/api/v1/admin/machines/{machineId}/slots/{slotCode}/product", MACHINE, "A1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":\"" + productId + "\",\"quantity\":4}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[?(@.code == 'A1')].productId").value(productId))
+                .andExpect(jsonPath("$.slots[?(@.code == 'A1')].quantity").value(4));
+
+        mockMvc.perform(delete("/api/v1/admin/machines/{machineId}/slots/{slotCode}/product", MACHINE, "A1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[?(@.code == 'A1')].productId").value(contains(nullValue())))
+                .andExpect(jsonPath("$.slots[?(@.code == 'A1')].quantity").value(0));
+
+        mockMvc.perform(delete("/api/v1/admin/machines/{machineId}/slots/{slotCode}", MACHINE, "C1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[?(@.code == 'C1')]").doesNotExist());
     }
 
     private String startTransaction() throws Exception {

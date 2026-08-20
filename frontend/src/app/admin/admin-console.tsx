@@ -123,7 +123,53 @@ export function AdminConsole() {
     void run("product", async () => {
       await adminApi.createProduct(name, price);
       form.reset();
-      await refresh(`${name} added to the product catalog.`);
+      await refresh(`${name} added to the catalog. Assign it in Slot setup to make it purchasable.`);
+    });
+  };
+
+  const createSlot = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedMachine) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const code = String(data.get("code") ?? "");
+    const productId = String(data.get("productId") ?? "") || null;
+    const quantity = Number(data.get("quantity"));
+    void run("create-slot", async () => {
+      await adminApi.createSlot(selectedMachine.id, code, productId, quantity);
+      form.reset();
+      await refresh(`${code.toUpperCase()} slot created.`, selectedMachine.id);
+    });
+  };
+
+  const configureSlot = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedMachine) return;
+    const data = new FormData(event.currentTarget);
+    const slotCode = String(data.get("slotCode") ?? "");
+    const productId = String(data.get("productId") ?? "");
+    const quantity = Number(data.get("quantity"));
+    void run("configure-slot", async () => {
+      await adminApi.assignSlotProduct(selectedMachine.id, slotCode, productId, quantity);
+      await refresh(`${slotCode} now contains ${productById.get(productId)?.name ?? "the selected product"}.`, selectedMachine.id);
+    });
+  };
+
+  const clearSlot = (slotCode: string) => {
+    if (!selectedMachine) return;
+    if (!window.confirm(`Clear ${slotCode}? Its current product and stock will be removed.`)) return;
+    void run("clear-slot", async () => {
+      await adminApi.clearSlotProduct(selectedMachine.id, slotCode);
+      await refresh(`${slotCode} is now empty.`, selectedMachine.id);
+    });
+  };
+
+  const deleteSlot = (slotCode: string) => {
+    if (!selectedMachine) return;
+    if (!window.confirm(`Delete slot ${slotCode}? This cannot be undone.`)) return;
+    void run("delete-slot", async () => {
+      await adminApi.deleteSlot(selectedMachine.id, slotCode);
+      await refresh(`${slotCode} deleted.`, selectedMachine.id);
     });
   };
 
@@ -197,16 +243,33 @@ export function AdminConsole() {
 
         <div className="admin-card inventory-card">
           <SectionTitle index="02" title="Slots" subtitle="Product inventory by position" />
+          <div className="slot-management">
+            <form className="slot-form" onSubmit={configureSlot}>
+              <strong>Assign or replace product</strong>
+              <label>Slot<select name="slotCode" required>{selectedMachine?.slots.toSorted((a, b) => a.code.localeCompare(b.code)).map((slot) => <option key={slot.id} value={slot.code}>{slot.code}</option>)}</select></label>
+              <label>Product<select name="productId" required>{products.filter((product) => product.active).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+              <label>Stock<input defaultValue="10" min="0" name="quantity" required type="number" /></label>
+              <button disabled={busy || !selectedMachine?.slots.length || !products.length} type="submit">Assign product</button>
+            </form>
+            <form className="slot-form" onSubmit={createSlot}>
+              <strong>Create a new slot</strong>
+              <label>Code<input maxLength={20} name="code" pattern="[A-Za-z0-9-]+" placeholder="C1" required /></label>
+              <label>Product<select name="productId"><option value="">Leave empty</option>{products.filter((product) => product.active).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+              <label>Stock<input defaultValue="0" min="0" name="quantity" required type="number" /></label>
+              <button disabled={busy || !selectedMachine} type="submit">Create slot</button>
+            </form>
+          </div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Slot</th><th>Product</th><th>Stock</th><th>Refill</th></tr></thead>
+              <thead><tr><th>Slot</th><th>Product</th><th>Stock</th><th>Refill</th><th>Actions</th></tr></thead>
               <tbody>
                 {selectedMachine?.slots.toSorted((a, b) => a.code.localeCompare(b.code)).map((slot) => (
                   <tr key={slot.id}>
                     <td><span className="table-code">{slot.code}</span></td>
-                    <td>{productById.get(slot.productId)?.name ?? "Unknown product"}</td>
+                    <td>{slot.productId ? productById.get(slot.productId)?.name ?? "Unknown product" : <span className="empty-slot">Empty</span>}</td>
                     <td><strong>{slot.quantity}</strong></td>
-                    <td><QuickRefill disabled={busy} label={`Refill ${slot.code}`} onSubmit={(amount) => refillSlot(slot.code, amount)} /></td>
+                    <td><QuickRefill disabled={busy || !slot.productId} label={`Refill ${slot.code}`} onSubmit={(amount) => refillSlot(slot.code, amount)} /></td>
+                    <td><div className="slot-actions"><button disabled={busy || !slot.productId} onClick={() => clearSlot(slot.code)} type="button">Clear</button><button className="danger" disabled={busy} onClick={() => deleteSlot(slot.code)} type="button">Delete</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -236,7 +299,10 @@ export function AdminConsole() {
           </form>
           <ul className="catalog-list">
             {products.map((product) => (
-              <li key={product.id}><span>{product.name}</span><strong>{product.price.amount} UNIT</strong></li>
+              <li key={product.id}>
+                <span><b>{product.name}</b><small>{selectedMachine?.slots.filter((slot) => slot.productId === product.id).length ?? 0} slot(s)</small></span>
+                <strong>{product.price.amount} UNIT</strong>
+              </li>
             ))}
           </ul>
         </div>

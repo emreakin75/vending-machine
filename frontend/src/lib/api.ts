@@ -27,7 +27,7 @@ export type Machine = {
 export type Slot = {
   id: string;
   code: string;
-  productId: string;
+  productId: string | null;
   quantity: number;
   available: boolean;
 };
@@ -213,4 +213,38 @@ export const adminApi = {
       method: "POST",
       ...jsonBody({ name, price }),
     }),
+
+  createSlot: (
+    machineId: string,
+    code: string,
+    productId: string | null,
+    quantity: number,
+  ) =>
+    request<Machine>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/slots`,
+      { method: "POST", ...jsonBody({ code, productId, quantity }) },
+    ),
+
+  assignSlotProduct: (
+    machineId: string,
+    slotCode: string,
+    productId: string,
+    quantity: number,
+  ) =>
+    request<Machine>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/slots/${encodeURIComponent(slotCode)}/product`,
+      { method: "PUT", ...jsonBody({ productId, quantity }) },
+    ),
+
+  clearSlotProduct: (machineId: string, slotCode: string) =>
+    request<Machine>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/slots/${encodeURIComponent(slotCode)}/product`,
+      { method: "DELETE" },
+    ),
+
+  deleteSlot: (machineId: string, slotCode: string) =>
+    request<Machine>(
+      `/api/v1/admin/machines/${encodeURIComponent(machineId)}/slots/${encodeURIComponent(slotCode)}`,
+      { method: "DELETE" },
+    ),
 };

@@ -19,7 +19,7 @@ classDiagram
     }
     class Slot {
       SlotCode code
-      ProductId productId
+      ProductId productId (optional)
       int quantity
       int capacity
     }
@@ -52,6 +52,8 @@ classDiagram
 ```
 
 `VendingMachine` is the consistency boundary for slots, cash, and the active transaction. `Product` is a separate catalog aggregate. `PurchaseRecord` is append-only sale history and snapshots mutable catalog data.
+
+A catalog product becomes purchasable only after an operator assigns it to a machine slot. Slots may be empty, assigned/reassigned with an explicit stock quantity, cleared, or removed through aggregate behavior; empty slots are excluded from the customer product list.
 
 ## Value objects and services
 

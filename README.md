@@ -176,6 +176,10 @@ API RFC 9457/Spring `ProblemDetail` biçimini kullanır. Önemli kodlar:
 |---|---|---|
 | GET | `/api/v1/admin/machines` | Makine/slot/kasa görünümü |
 | POST | `/api/v1/admin/machines/{id}/slots/{code}/refill` | Slot doldur |
+| POST | `/api/v1/admin/machines/{id}/slots` | Boş veya ürün atanmış yeni slot oluştur |
+| PUT | `/api/v1/admin/machines/{id}/slots/{code}/product` | Slota ürün ve başlangıç stoğu ata/değiştir |
+| DELETE | `/api/v1/admin/machines/{id}/slots/{code}/product` | Ürünü ve stoğu slottan çıkar |
+| DELETE | `/api/v1/admin/machines/{id}/slots/{code}` | Slotu sil |
 | POST | `/api/v1/admin/machines/{id}/cash/refill` | Kasa kupürü doldur |
 | GET/POST | `/api/v1/admin/products` | Katalog listele/ürün oluştur |
 | GET | `/api/v1/admin/machines/{id}/purchases` | Satış snapshot’ları |

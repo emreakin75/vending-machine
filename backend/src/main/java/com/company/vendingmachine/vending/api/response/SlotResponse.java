@@ -10,7 +10,7 @@ public record SlotResponse(UUID id, String code, UUID productId, int quantity, b
         return new SlotResponse(
                 slot.id().value(),
                 slot.code().value(),
-                slot.productId().value(),
+                slot.productId() == null ? null : slot.productId().value(),
                 slot.quantity(),
                 slot.isAvailable());
     }

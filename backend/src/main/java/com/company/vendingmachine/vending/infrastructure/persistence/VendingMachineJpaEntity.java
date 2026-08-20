@@ -78,7 +78,10 @@ class VendingMachineJpaEntity {
         entity.createdAt = createdAt;
         entity.updatedAt = updatedAt;
         snapshot.slots().forEach(slot -> entity.slots.add(new SlotJpaEmbeddable(
-                slot.id().value(), slot.code().value(), slot.productId().value(), slot.quantity())));
+                slot.id().value(),
+                slot.code().value(),
+                slot.productId() == null ? null : slot.productId().value(),
+                slot.quantity())));
         entity.cashQuantities.putAll(snapshot.cashQuantities());
         if (snapshot.currentTransaction() != null) {
             entity.currentTransaction = VendingTransactionJpaEntity.from(entity.id, snapshot.currentTransaction());
@@ -95,7 +98,9 @@ class VendingMachineJpaEntity {
                 slots.stream().map(slot -> new SlotSnapshot(
                         new com.company.vendingmachine.vending.domain.model.SlotId(slot.id()),
                         com.company.vendingmachine.vending.domain.model.SlotCode.of(slot.slotCode()),
-                        new com.company.vendingmachine.product.domain.model.ProductId(slot.productId()),
+                        slot.productId() == null
+                                ? null
+                                : new com.company.vendingmachine.product.domain.model.ProductId(slot.productId()),
                         slot.quantity())).toList(),
                 cashQuantities,
                 currentTransaction == null ? null : currentTransaction.toSnapshot());

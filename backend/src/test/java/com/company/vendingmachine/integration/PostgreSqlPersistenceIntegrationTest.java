@@ -140,6 +140,28 @@ class PostgreSqlPersistenceIntegrationTest {
     }
 
     @Test
+    void vendingMachineRepositoryPersistsEmptyAndReassignedSlots() {
+        VendingMachine machine = VendingMachine.create(
+                MachineId.generate(), MachineSerialNumber.of("VM-SLOT-ADMIN"));
+        machine.addEmptySlot(SlotId.generate(), SlotCode.of("C1"));
+
+        VendingMachine saved = machineRepository.save(machine);
+        VendingMachine restoredEmpty = machineRepository.findById(saved.id()).orElseThrow();
+        assertThat(restoredEmpty.slot(SlotCode.of("C1")).orElseThrow().hasProduct()).isFalse();
+
+        restoredEmpty.assignProductToSlot(
+                SlotCode.of("C1"),
+                ProductId.of("10000000-0000-0000-0000-000000000001"),
+                6);
+        machineRepository.save(restoredEmpty);
+
+        VendingMachine restoredAssigned = machineRepository.findById(saved.id()).orElseThrow();
+        assertThat(restoredAssigned.slot(SlotCode.of("C1")).orElseThrow().productId())
+                .isEqualTo(ProductId.of("10000000-0000-0000-0000-000000000001"));
+        assertThat(restoredAssigned.slot(SlotCode.of("C1")).orElseThrow().quantity()).isEqualTo(6);
+    }
+
+    @Test
     void outboxRepositoryRoundTripsJsonPayloadAndStatus() {
         OutboxMessage message = OutboxMessage.pending(
                 UUID.randomUUID(),

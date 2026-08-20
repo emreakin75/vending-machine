@@ -15,7 +15,7 @@ class SlotJpaEmbeddable {
     @Column(name = "slot_code", nullable = false, length = 20)
     private String slotCode;
 
-    @Column(name = "product_id", nullable = false)
+    @Column(name = "product_id")
     private UUID productId;
 
     @Column(name = "quantity", nullable = false)
