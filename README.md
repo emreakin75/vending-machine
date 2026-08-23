@@ -117,7 +117,7 @@ Her application use case Spring transaction sınırındadır. Satış sırasınd
 4. domain event’leri `outbox_event` tablosuna `PENDING` olarak eklenir;
 5. tamamı tek PostgreSQL commit’iyle görünür olur.
 
-Outbox publisher portu retry durumlarını destekler. Bu vaka dış broker gerektirmediği için Kafka/RabbitMQ eklenmemiştir; outbox sınırı daha sonra broker adaptörü eklenmesine hazırdır.
+Scheduled outbox worker commit edilmiş `PENDING`/`FAILED` event'leri batch halinde alır. PostgreSQL `FOR UPDATE SKIP LOCKED` aynı event'in paralel worker'lar tarafından seçilmesini önler. Mevcut `LoggingEventPublisher` event'i structured application log'una teslim eder; başarıda `PUBLISHED`, hatada retry metadata'sıyla `FAILED` kaydedilir. Kafka/RabbitMQ eklenmemiştir; logging adaptörü daha sonra broker adaptörüyle değiştirilebilir.
 
 ## Idempotency
 
@@ -276,7 +276,7 @@ npm run dev
 - Bir makinede aynı anda tek aktif transaction vardır.
 - Transaction timeout’u varsayılan 5 dakikadır; yeni transaction başlatılırken expiration kontrol edilir.
 - Admin API ilk vaka sürümünde authentication olmadan demonstrasyon amaçlıdır.
-- Outbox publisher için gerçek broker adaptörü yoktur; güvenilir kalıcılık ve retry modeli vardır.
+- Outbox worker event'leri şu anda structured log'a yayınlar; gerçek broker adaptörü yoktur.
 - Idempotency şu anda para ekleme/iade için uygulanmıştır; selection retry’si gelecekte aynı modele alınabilir.
 - Next.js proxy hedefi image build sırasında belirlenir; farklı deployment hedefi için image yeniden build edilir.
 - Tek PostgreSQL, atomik tutarlılık ve düşük operasyon maliyeti sağlar; çok yüksek coğrafi ölçek hedeflenmez.
@@ -284,7 +284,7 @@ npm run dev
 ## Gelecek geliştirmeler
 
 - admin authentication/authorization ve audit log;
-- background outbox scheduler + Kafka/RabbitMQ adaptörü;
+- Kafka/RabbitMQ adaptörü ve idempotent integration consumer'ları;
 - selection için idempotency ve transaction-level request sequence;
 - makine telemetrisi, arıza/maintenance state’leri;
 - ürün güncelleme ve slot-product assignment API’leri;

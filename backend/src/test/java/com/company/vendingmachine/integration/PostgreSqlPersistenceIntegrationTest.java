@@ -4,6 +4,7 @@ import com.company.vendingmachine.product.domain.model.Product;
 import com.company.vendingmachine.product.domain.model.ProductId;
 import com.company.vendingmachine.product.domain.repository.ProductRepository;
 import com.company.vendingmachine.shared.application.outbox.OutboxMessage;
+import com.company.vendingmachine.shared.application.outbox.OutboxBatchPublisher;
 import com.company.vendingmachine.shared.application.outbox.OutboxRepository;
 import com.company.vendingmachine.shared.application.outbox.OutboxStatus;
 import com.company.vendingmachine.shared.domain.model.Money;
@@ -46,7 +47,7 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "outbox.publisher.enabled=false")
 @Testcontainers(disabledWithoutDocker = true)
 @Transactional
 class PostgreSqlPersistenceIntegrationTest {
@@ -73,6 +74,9 @@ class PostgreSqlPersistenceIntegrationTest {
 
     @Autowired
     private OutboxRepository outboxRepository;
+
+    @Autowired
+    private OutboxBatchPublisher outboxBatchPublisher;
 
     @Autowired
     private IdempotencyRepository idempotencyRepository;
@@ -176,6 +180,31 @@ class PostgreSqlPersistenceIntegrationTest {
         assertThat(restored.id()).isEqualTo(message.id());
         assertThat(restored.payload()).isEqualTo("{\"value\":20}");
         assertThat(restored.status()).isEqualTo(OutboxStatus.PENDING);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void outboxPublisherLogsAndMarksCommittedEventPublished() {
+        UUID eventId = UUID.randomUUID();
+        OutboxMessage message = OutboxMessage.pending(
+                eventId,
+                UUID.randomUUID().toString(),
+                "TestEvent",
+                "{\"value\":20}",
+                Instant.parse("2026-08-19T12:00:00Z"));
+        outboxRepository.saveAll(List.of(message));
+
+        Instant publishedAt = Instant.parse("2026-08-19T12:01:00Z");
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                outboxBatchPublisher.publishNextBatch(50, 5, publishedAt));
+
+        OutboxMessage published = outboxRepository.findAll().stream()
+                .filter(candidate -> candidate.id().equals(eventId))
+                .findFirst()
+                .orElseThrow();
+        assertThat(published.status()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(published.publishedAt()).isEqualTo(publishedAt);
+        assertThat(published.retryCount()).isZero();
     }
 
     @Test

@@ -1,7 +1,9 @@
 package com.company.vendingmachine.vending.infrastructure;
 
 import com.company.vendingmachine.shared.application.outbox.EventSerializer;
+import com.company.vendingmachine.shared.application.outbox.EventPublisher;
 import com.company.vendingmachine.shared.application.idempotency.RequestHasher;
+import com.company.vendingmachine.shared.application.outbox.OutboxBatchPublisher;
 import com.company.vendingmachine.shared.application.outbox.OutboxRepository;
 import com.company.vendingmachine.shared.application.outbox.OutboxWriter;
 import com.company.vendingmachine.shared.infrastructure.outbox.JacksonEventSerializer;
@@ -51,6 +53,13 @@ public class VendingApplicationConfiguration {
     @Bean
     OutboxWriter outboxWriter(OutboxRepository repository, EventSerializer serializer) {
         return new OutboxWriter(repository, serializer);
+    }
+
+    @Bean
+    OutboxBatchPublisher outboxBatchPublisher(
+            OutboxRepository repository,
+            EventPublisher eventPublisher) {
+        return new OutboxBatchPublisher(repository, eventPublisher);
     }
 
     @Bean

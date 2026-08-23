@@ -21,3 +21,11 @@ management:
 vending:
   transaction:
     timeout-minutes: 5
+
+outbox:
+  publisher:
+    enabled: ${OUTBOX_PUBLISHER_ENABLED:true}
+    fixed-delay-ms: ${OUTBOX_FIXED_DELAY_MS:1000}
+    initial-delay-ms: ${OUTBOX_INITIAL_DELAY_MS:1000}
+    batch-size: ${OUTBOX_BATCH_SIZE:50}
+    maximum-retries: ${OUTBOX_MAXIMUM_RETRIES:5}

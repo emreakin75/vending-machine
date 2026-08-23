@@ -91,11 +91,11 @@ sequenceDiagram
     App->>DB: state + purchase + outbox (one transaction)
     DB-->>Customer: committed response
     Publisher->>DB: poll pending events
-    Publisher-->>Publisher: audit / metrics / future broker
+    Publisher-->>Publisher: structured event log / future broker
 ```
 
 The customer receives an immediate purchase result. Events separate non-critical side effects without making the sale itself eventually consistent. A broker is deliberately absent; the outbox is the stable integration seam.
 
 ## Deployment and scaling
 
-Optimistic locking and database-backed idempotency make correctness independent of a single JVM. Multiple backend replicas can share PostgreSQL, although production operation would also require secrets management, TLS, observability, admin authorization, publisher ownership/locking, and a clear edge synchronization protocol.
+Optimistic locking, database-backed idempotency, and `SKIP LOCKED` outbox claiming make correctness independent of a single JVM. Multiple backend replicas can share PostgreSQL, although production operation would also require secrets management, TLS, observability, admin authorization, and a clear edge synchronization protocol.

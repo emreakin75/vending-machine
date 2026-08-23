@@ -116,6 +116,8 @@ BEGIN → machine + stock + cash + transaction + purchase + outbox → COMMIT
 
 - State commit olup event’in kaybolduğu aralığı kapatır.
 - `PENDING / PUBLISHED / FAILED` yaşam döngüsü ve retry metadata’sı vardır.
+- Scheduled worker event'leri structured log publisher'a taşır; başarılı event'ler `PUBLISHED` olur.
+- PostgreSQL `FOR UPDATE SKIP LOCKED`, paralel worker'ların aynı batch'i seçmesini engeller.
 - Delivery varsayımı at-least-once; consumer idempotent olmalıdır.
 - Kafka bugün yok; publisher portu gelecekte broker adaptörüne açıktır.
 
@@ -212,7 +214,7 @@ docker compose up --build --wait
 - Optimistic locking düşük contention için uygun; conflict client retry kararı gerektirir.
 - Admin auth ve production secret/TLS yönetimi vaka dışında.
 - Selection endpoint idempotency’si sonraki genişleme; money/refund kritik retry kapsamındadır.
-- Outbox kalıcıdır, fakat production scheduler/broker adapter henüz yoktur.
+- Outbox scheduler ve logging publisher çalışır; production broker adapter henüz yoktur.
 
 ---
 
@@ -220,7 +222,7 @@ docker compose up --build --wait
 
 - Edge controller ile güvenli offline satış ve synchronization protocol.
 - Admin authentication, authorization ve audit.
-- Background outbox worker + broker adapter + idempotent consumers.
+- Kafka/RabbitMQ broker adapter + idempotent integration consumer'ları.
 - Telemetry, maintenance, replenishment planning ve alert’ler.
 - Selection idempotency, metrics/tracing ve automated browser accessibility suite.
 

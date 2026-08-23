@@ -20,9 +20,9 @@ The database never exposes a purchase without its corresponding inventory/cash u
 
 ## Transactional outbox
 
-Outbox records move through `PENDING`, `PUBLISHED`, or `FAILED`. A batch publisher reads pending events, dispatches to handlers/adapters, then records the result. Delivery is treated as at-least-once: a crash after dispatch but before marking published may cause a replay, so consumers must be idempotent. The design does not claim exactly-once delivery.
+Outbox records move through `PENDING`, `PUBLISHED`, or `FAILED`. A scheduled batch worker claims ready events with PostgreSQL `FOR UPDATE SKIP LOCKED`, publishes them through the current structured logging adapter, then records the result. Delivery is treated as at-least-once: a crash after dispatch but before marking published may cause a replay, so future external consumers must be idempotent. The design does not claim exactly-once delivery.
 
-No Kafka or RabbitMQ is needed for this case. A future broker publisher can implement the existing `EventPublisher` boundary without moving domain behavior or changing the atomic write path.
+No Kafka or RabbitMQ is needed for this case. A future broker publisher can replace `LoggingEventPublisher` behind the existing `EventPublisher` boundary without moving domain behavior or changing the atomic write path.
 
 ## Command idempotency
 
